@@ -729,6 +729,8 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("DesignCraft on GitHub…", "GitHub の DesignCraft…"),
     ("Detach All Objects from Parent", "すべてのオブジェクトを親ページから分離"),
     ("Directional Feather", "方向別ぼかし"),
+    ("Clear Effects", "効果をクリア"),
+    ("Clear All Transparency", "すべての透明をクリア"),
     ("Distribute", "均等に配置"),
     ("Dock Panel", "パネルをドックに戻す"),
     ("Document Endnote Options…", "ドキュメントの文末脚注オプション…"),

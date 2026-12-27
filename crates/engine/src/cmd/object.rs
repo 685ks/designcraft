@@ -592,6 +592,24 @@ pub fn specs() -> Vec<CommandSpec> {
             let w = f64_or(p, "width", 9.0).max(0.0);
             set_effects(s, p, "object.feather", move |fx| fx.feather = w)
         }),
+        cmd!(
+            "object.clearEffects",
+            "Clear Effects",
+            ["Object", "Effects"],
+            None,
+            "{ids?} — every effect off, Normal blending and 100% opacity",
+            has_selection,
+            |s, p| set_transparency_cleared(s, p, false)
+        ),
+        cmd!(
+            "object.clearAllTransparency",
+            "Clear All Transparency",
+            ["Object", "Effects"],
+            None,
+            "{ids?} — Clear Effects, and Isolate Blending and Knockout Group off",
+            has_selection,
+            |s, p| set_transparency_cleared(s, p, true)
+        ),
         cmd!("object.content", "Content", ["Object", "Content"], None, "{type: graphic|text|unassigned, ids?}", has_selection, content_type),
         cmd!(
             "object.textFrameOptions",
@@ -2418,6 +2436,30 @@ fn set_effects(s: &mut Session, p: &Value, cmd: &'static str, f: impl Fn(&mut Ef
     })
 }
 
+/// Clear Effects (and, with `group`, Clear All Transparency): the selected objects lose every
+/// effect and draw with Normal blending at 100% opacity; `group` also turns off Isolate Blending
+/// and Knockout Group. Locked objects are left alone.
+fn set_transparency_cleared(s: &mut Session, p: &Value, group: bool) -> Result<Value> {
+    let ids = targets(s, p)?;
+    s.edit(|d, _| {
+        let mut n = 0;
+        for id in &ids {
+            let open = d.item(*id).is_some_and(|it| unlocked(d, it));
+            if let Some(it) = d.item_mut(*id).filter(|_| open) {
+                it.effects = Effects::default();
+                it.opacity = 1.0;
+                it.blend = BlendMode::Normal;
+                if group {
+                    it.isolate = false;
+                    it.knockout = false;
+                }
+                n += 1;
+            }
+        }
+        Ok(json!({"changed": n}))
+    })
+}
+
 fn all_flag(s: &mut Session, f: impl Fn(&mut Item)) -> Result<Value> {
     s.edit(|d, _| {
         for i in 0..d.spreads.len() {
@@ -4031,6 +4073,33 @@ mod again_tests {
 #[cfg(test)]
 mod label_tests {
     use super::*;
+
+    #[test]
+    fn clear_effects_and_clear_all_transparency() {
+        let mut s = Session::new();
+        s.execute("file.new", &json!({})).unwrap();
+        let a = s.execute("frame.create", &json!({"rect": [10, 10, 50, 50]})).unwrap()["id"].as_u64().unwrap();
+        let b = s.execute("frame.create", &json!({"rect": [60, 10, 90, 50]})).unwrap()["id"].as_u64().unwrap();
+        for id in [a, b] {
+            s.execute("object.opacity", &json!({"opacity": 0.4, "blend": "multiply", "ids": [id]})).unwrap();
+            s.execute("object.feather", &json!({"width": 6, "ids": [id]})).unwrap();
+            s.execute("object.transparencyGroup", &json!({"isolate": true, "knockout": true, "ids": [id]})).unwrap();
+        }
+        let item = |s: &Session, id: u64| s.doc().unwrap().doc.item(ItemId(id)).unwrap().clone();
+        s.execute("object.clearEffects", &json!({"ids": [a]})).unwrap();
+        let it = item(&s, a);
+        assert_eq!((it.effects == Effects::default(), it.opacity, it.blend), (true, 1.0, BlendMode::Normal));
+        assert!(it.isolate && it.knockout, "Clear Effects keeps the group settings");
+        s.execute("object.clearAllTransparency", &json!({"ids": [b]})).unwrap();
+        let it = item(&s, b);
+        assert_eq!((it.effects == Effects::default(), it.opacity, it.isolate, it.knockout), (true, 1.0, false, false));
+        // One undo step brings the effects back; a locked object is left alone.
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert_eq!(item(&s, b).effects.feather, 6.0);
+        s.execute("object.lock", &json!({"ids": [b]})).unwrap();
+        assert_eq!(s.execute("object.clearAllTransparency", &json!({"ids": [b]})).unwrap()["changed"], 0);
+        assert_eq!(item(&s, b).opacity, 0.4);
+    }
 
     #[test]
     fn script_label_alt_text_and_group_transparency() {

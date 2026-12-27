@@ -1664,6 +1664,11 @@ const TABLE: &[(&str, [&str; 5])] = &[
         ],
     ),
     ("Directional Feather", ["Directional Feather", "Contour progressif directionnel", "Directional Feather", "Directional Feather", "定向羽化"]),
+    ("Clear Effects", ["Effekte löschen", "Effacer les effets", "Borrar efectos", "効果をクリア", "清除效果"]),
+    (
+        "Clear All Transparency",
+        ["Gesamte Transparenz löschen", "Effacer toute la transparence", "Borrar toda la transparencia", "すべての透明をクリア", "清除全部透明度"],
+    ),
     ("Distribute", ["Distribute", "Répartir", "Distribute", "Distribute", "分布"]),
     ("Dock Panel", ["Dock Panel", "Ancrer le panneau", "Dock Panel", "Dock Panel", "停靠面板"]),
     (

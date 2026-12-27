@@ -1481,6 +1481,8 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("Delete Workspace…", "Excluir espaço de trabalho…"),
     ("DesignCraft on GitHub…", "DesignCraft no GitHub…"),
     ("Directional Feather", "Esmaecimento direcional"),
+    ("Clear Effects", "Limpar efeitos"),
+    ("Clear All Transparency", "Limpar toda a transparência"),
     ("Distribute", "Distribuir"),
     ("Dock Panel", "Encaixar painel"),
     ("Document Endnote Options…", "Opções de notas de fim do documento…"),
