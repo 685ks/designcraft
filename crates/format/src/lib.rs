@@ -172,7 +172,9 @@ const MAX_TOTAL_BYTES: u64 = 4 << 30;
 /// Read entry `name` of `z`, or `None` when it is missing or unreadable. Refuses an entry that
 /// expands past `limit` bytes or past what is `left` of the archive's budget, without
 /// decompressing more than that: the sizes the archive claims are not trusted.
-fn read_entry(z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str, limit: u64, left: &mut u64) -> Result<Option<Vec<u8>>, FormatError> {
+/// The bytes of entry `name` (`None` when missing). An entry that can't be read (damaged, or
+/// expanding past the size it declares) is `None` when `lenient`, else an error that says so.
+fn read_entry(z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str, limit: u64, left: &mut u64, lenient: bool) -> Result<Option<Vec<u8>>, FormatError> {
     let too_big = || FormatError::Io(format!("{name} is larger than the {limit}-byte limit (or the archive is larger than {MAX_TOTAL_BYTES} bytes)"));
     let Ok(f) = z.by_name(name) else { return Ok(None) };
     let limit = limit.min(*left);
@@ -180,8 +182,8 @@ fn read_entry(z: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str, limit: u64, le
         return Err(too_big());
     }
     let mut v = Vec::new();
-    if f.take(limit.saturating_add(1)).read_to_end(&mut v).is_err() {
-        return Ok(None);
+    if let Err(e) = f.take(limit.saturating_add(1)).read_to_end(&mut v) {
+        return if lenient { Ok(None) } else { Err(FormatError::Io(format!("{name} is damaged ({e})"))) };
     }
     let n = v.len() as u64;
     if n > limit {
@@ -197,18 +199,19 @@ fn load_zip(bytes: &[u8]) -> Result<Document, FormatError> {
         return Err(FormatError::NotOurs(format!("{} entries (at most {MAX_ENTRIES})", z.len())));
     }
     let mut left = MAX_TOTAL_BYTES;
-    let version = read_entry(&mut z, "meta.json", MAX_JSON_BYTES, &mut left)?
+    let version = read_entry(&mut z, "meta.json", MAX_JSON_BYTES, &mut left, true)?
         .and_then(|meta| serde_json::from_slice::<Value>(&meta).ok())
         .and_then(|m| m.get("version").and_then(Value::as_u64))
         .unwrap_or(1);
     if version > u64::from(VERSION) {
         return Err(FormatError::TooNew(version));
     }
-    let json = read_entry(&mut z, "document.json", MAX_JSON_BYTES, &mut left)?.ok_or_else(|| FormatError::NotOurs("missing document.json".into()))?;
+    let json =
+        read_entry(&mut z, "document.json", MAX_JSON_BYTES, &mut left, false)?.ok_or_else(|| FormatError::NotOurs("missing document.json".into()))?;
     let mut v: Value = serde_json::from_slice(&json).map_err(|e| FormatError::NotOurs(e.to_string()))?;
     upgrade_json(&mut v);
     let mut doc: Document = serde_json::from_value(v).map_err(|e| FormatError::NotOurs(e.to_string()))?;
-    let names: Vec<String> = z.file_names().map(str::to_string).collect();
+    let names: Vec<String> = z.file_names().filter_map(|n| n.ok().map(|n| n.into_owned())).collect();
     // Files saved with one copy per placement: identical copies share one buffer as they are
     // read, so memory holds each distinct file once.
     let fingerprint = std::collections::hash_map::RandomState::new();
@@ -220,7 +223,7 @@ fn load_zip(bytes: &[u8]) -> Result<Document, FormatError> {
         if !doc.assets.contains_key(&AssetId(id)) {
             continue;
         }
-        if let (Some(data), Some(a)) = (read_entry(&mut z, &name, MAX_ASSET_BYTES, &mut left)?, doc.assets.get_mut(&AssetId(id))) {
+        if let (Some(data), Some(a)) = (read_entry(&mut z, &name, MAX_ASSET_BYTES, &mut left, true)?, doc.assets.get_mut(&AssetId(id))) {
             let same = loaded.entry(fingerprint.hash_one(data.as_slice())).or_default();
             let data = match same.iter().find(|d| ***d == data) {
                 Some(d) => d.clone(),
@@ -420,7 +423,7 @@ mod tests {
 
     fn asset_entries(bytes: &[u8]) -> usize {
         let z = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-        z.file_names().filter(|n| n.starts_with("assets/")).count()
+        z.file_names().map(|n| n.unwrap()).filter(|n| n.starts_with("assets/")).count()
     }
 
     /// Zip `d` the way files were saved with one asset per placement (nothing merged or pruned).
@@ -983,7 +986,8 @@ mod tests {
         assert!(bytes.len() < 4 << 20, "{}", bytes.len());
         claim_size(&mut bytes, "document.json", 1);
         let Err(err) = load(&bytes) else { panic!("an oversized document.json loaded") };
-        assert!(err.to_string().contains("limit"), "{err}");
+        // zip stops the entry at the size it declares, so it is reported as damaged.
+        assert!(err.to_string().contains("document.json is damaged"), "{err}");
     }
 
     /// An embedded file that expands past the 1 GiB limit (and says so) is refused too.
