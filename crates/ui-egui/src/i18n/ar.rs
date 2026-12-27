@@ -1349,6 +1349,8 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("DesignCraft on GitHub…", "DesignCraft على GitHub…"),
     ("Detach All Objects from Parent", "فصل جميع الكائنات عن الصفحة الأصلية"),
     ("Directional Feather", "الحواف المنعمة الاتجاهية"),
+    ("Clear Effects", "مسح التأثيرات"),
+    ("Clear All Transparency", "مسح كل الشفافية"),
     ("Distribute", "توزيع"),
     ("Dock Panel", "إرساء اللوحة"),
     ("Document Endnote Options…", "خيارات الحواشي الختامية للمستند…"),
